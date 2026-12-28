@@ -439,6 +439,138 @@ def demo_attempt(db: Session = Depends(get_db)) -> dict:
 def frontend():
     return """<!doctype html><html lang='fa' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>معلم هوشمند</title><style>body{font-family:Tahoma,sans-serif;max-width:640px;margin:16px auto;padding:0 14px}input,button{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#157347;color:#fff;border:0;border-radius:8px}.q{border:1px solid #ddd;border-radius:10px;padding:14px;margin:12px 0}.opt{display:block;margin:7px 0}small{color:#666}</style></head><body><h2>ورود دانش‌آموز</h2><input id='phone' placeholder='شماره موبایل، مثال 09123456789'><button onclick='req()'>دریافت کد</button><input id='code' placeholder='کد تایید'><button onclick='verify()'>ورود</button><p id='msg'></p><div id='qs'></div><script>let userId=0;const m=t=>document.getElementById('msg').textContent=t;async function req(){let p=document.getElementById('phone').value;let r=await fetch('/auth/request-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:p})});let d=await r.json();if(d.test_code){document.getElementById('code').value=d.test_code;m('در حالت تست، کد خودکار وارد شد: '+d.test_code)}else m(JSON.stringify(d))}async function verify(){let p=document.getElementById('phone').value,c=document.getElementById('code').value;let r=await fetch('/auth/verify-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:p,code:c})});let d=await r.json();if(!d.user_id){m(JSON.stringify(d));return}userId=d.user_id;localStorage.token=d.token;m('وارد شدی؛ کاربر '+userId);load()}async function load(){let qs=await(await fetch('/demo/science6/ch10/questions')).json();document.getElementById('qs').innerHTML=qs.map(q=>`<div class=q><b>${q.title}</b>`+q.options.map((o,i)=>`<label class=opt><input type=radio name=q${q.id} value=${i}> ${o}</label>`).join('')+`<button onclick='ans(${q.id})'>ثبت پاسخ</button><p id=r${q.id}></p></div>`).join('')}async function ans(id){let a=document.querySelector(`input[name=q${id}]:checked`);if(!a)return alert('یک گزینه انتخاب کن');let r=await fetch('/attempts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:userId,question_id:id,answer:a.value})});let d=await r.json();document.getElementById('r'+id).textContent=(d.feedback||JSON.stringify(d))}</script></body></html>"""
 
+# -------------------------
+# پنل مدیریت بانک سؤال (منبع حقیقت محصول) + درگاه AI تشریحی
+# احراز مدیریت MVP: هدر X-Admin-Key باید برابر متغیر محیطی ADMIN_KEY باشد.
+# قبل از انتشار عمومی: این را با نقش ادمین و ورود واقعی جایگزین کن.
+# -------------------------
+
+from fastapi import Header
+
+def require_admin(x_admin_key: str | None = Header(default=None)):
+    expected = os.getenv("ADMIN_KEY", "")
+    if not expected or x_admin_key != expected:
+        raise HTTPException(403, "دسترسی مدیریت ندارید")
+    return True
+
+class QuestionCreate(BaseModel):
+    chapter_id: int
+    concept_title: str
+    concept_description: str | None = None
+    type: str = "choice"              # choice | descriptive
+    prompt: str
+    options: list[str] | None = None  # فقط تستی
+    correct_answer: str | None = None # تستی: شماره گزینه "0".."3" | تشریحی: پاسخ مرجع از بانک
+    explanation: str | None = None
+    difficulty: int = 2
+
+@app.post("/admin/questions")
+def admin_create_question(payload: QuestionCreate, db: Session = Depends(get_db), _=Depends(require_admin)) -> dict:
+    chapter = db.query(Chapter).filter(Chapter.id == payload.chapter_id).first()
+    if not chapter:
+        raise HTTPException(404, "فصل پیدا نشد")
+    if payload.type == "choice":
+        if not payload.options or payload.correct_answer is None:
+            raise HTTPException(400, "برای سؤال تستی گزینه‌ها و پاسخ صحیح لازم است")
+    if payload.type == "descriptive" and not payload.correct_answer:
+        raise HTTPException(400, "برای سؤال تشریحی پاسخ مرجع بانک لازم است")
+
+    concept = db.query(Concept).filter(Concept.chapter_id == chapter.id, Concept.title == payload.concept_title).first()
+    if not concept:
+        concept = Concept(chapter_id=chapter.id, title=payload.concept_title, description=payload.concept_description or "")
+        db.add(concept); db.flush()
+
+    q = Question(
+        concept_id=concept.id,
+        question_type=payload.type,
+        prompt=payload.prompt,
+        choices_json=json.dumps(payload.options, ensure_ascii=False) if payload.options else None,
+        answer_key=payload.correct_answer,
+        explanation=payload.explanation,
+        difficulty=payload.difficulty,
+        is_active=True,
+    )
+    db.add(q); db.commit(); db.refresh(q)
+    return {"ok": True, "question_id": q.id, "concept_id": concept.id}
+
+@app.get("/admin/questions")
+def admin_list_questions(chapter_id: int, db: Session = Depends(get_db), _=Depends(require_admin)) -> list[dict]:
+    rows = db.query(Question).join(Concept).filter(Concept.chapter_id == chapter_id).order_by(Question.id).all()
+    return [{"id": q.id, "type": q.question_type, "prompt": q.prompt,
+             "options": json.loads(q.choices_json) if q.choices_json else None,
+             "correct_answer": q.answer_key, "concept_id": q.concept_id,
+             "difficulty": q.difficulty, "is_active": q.is_active} for q in rows]
+
+class DescriptiveAttempt(BaseModel):
+    user_id: int
+    question_id: int
+    answer: str
+
+@app.post("/ai/grade-descriptive")
+def grade_descriptive(payload: DescriptiveAttempt, db: Session = Depends(get_db)) -> dict:
+    q = db.query(Question).filter(Question.id == payload.question_id, Question.question_type == "descriptive").first()
+    if not q:
+        raise HTTPException(404, "سؤال تشریحی پیدا نشد")
+    if not q.answer_key:
+        raise HTTPException(400, "برای این سؤال پاسخ مرجع در بانک ثبت نشده است")
+
+    # متن درس همان مفهوم از بانک تو = تنها منبعی که AI مجاز است استفاده کند
+    passage = ""
+    if q.concept_id:
+        row = db.query(SourcePassage).filter(SourcePassage.concept_id == q.concept_id).order_by(SourcePassage.id.desc()).first()
+        if row:
+            passage = row.content
+
+    api_key = os.getenv("AI_API_KEY", "")
+    base_url = os.getenv("AI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+    model = os.getenv("AI_MODEL", "gpt-4o-mini")
+
+    if not api_key:
+        # بدون کلید AI: فقط ثبت تلاش، بدون نمره‌دهی خودکار
+        db.add(Attempt(user_id=payload.user_id, question_id=q.id, answer_text=payload.answer,
+                       is_correct=None, score=None, feedback="در انتظار بررسی معلم"))
+        db.commit()
+        return {"status": "pending_review", "feedback": "در انتظار بررسی معلم", "score": None}
+
+    import urllib.request
+    prompt_text = (
+        "تو معلم ایرانی هستی. فقط بر اساس «متن درس» و «پاسخ مرجع» زیر پاسخ دانش‌آموز را تصحیح کن. "
+        "اگر پاسخ در متن درس و پاسخ مرجع نیست، بگو در درس نیست؛ از دانش عمومی خودت استفاده نکن. "
+        "فقط JSON برگردان: {\"score\": عدد 0 تا 100, \"feedback\": \"توضیح کوتاه فارسی\"}。\n\n"
+        f"متن درس:\n{passage}\n\nپاسخ مرجع:\n{q.answer_key}\n\nسؤال:\n{q.prompt}\n\nپاسخ دانش‌آموز:\n{payload.answer}"
+    )
+    body = json.dumps({"model": model, "temperature": 0,
+                       "messages": [{"role": "user", "content": prompt_text}]}).encode()
+    req = urllib.request.Request(base_url + "/chat/completions", data=body,
+                                 headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode())
+    except Exception as e:
+        raise HTTPException(502, f"خطا در تماس با AI: {e}")
+    content = data["choices"][0]["message"]["content"]
+    try:
+        parsed = json.loads(content)
+        score = int(max(0, min(100, parsed.get("score", 0))))
+        feedback = str(parsed.get("feedback", ""))[:1000]
+    except Exception:
+        score = 50; feedback = "پاسخ شما بررسی شد."
+
+    is_correct = score >= 60
+    db.add(Attempt(user_id=payload.user_id, question_id=q.id, answer_text=payload.answer,
+                   is_correct=is_correct, score=score, feedback=feedback))
+    db.add(AIUsage(user_id=payload.user_id, operation="grade_descriptive", model_name=model,
+                   input_tokens=int(data.get("usage", {}).get("prompt_tokens", 0) or 0),
+                   output_tokens=int(data.get("usage", {}).get("completion_tokens", 0) or 0)))
+    if q.concept_id:
+        m = db.query(Mastery).filter(Mastery.user_id == payload.user_id, Mastery.concept_id == q.concept_id).first()
+        if not m:
+            m = Mastery(user_id=payload.user_id, concept_id=q.concept_id, score=50); db.add(m); db.flush()
+        delta = int((score - 50) / 5)
+        m.score = max(0, min(100, m.score + delta))
+    db.commit()
+    return {"status": "graded", "score": score, "is_correct": is_correct, "feedback": feedback, "model": model}
+
 
 if __name__ == "__main__":
     import uvicorn
