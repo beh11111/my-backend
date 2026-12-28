@@ -1,7 +1,9 @@
 import os
+import json
 from typing import Generator
 
 from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel
 from sqlalchemy import (
     Boolean,
     Column,
@@ -254,7 +256,7 @@ def seed_science6_ch10(db: Session = Depends(get_db)) -> dict:
         chapter = Chapter(book_id=book.id, number=10, title="خیلی کوچک، خیلی بزرگ")
         db.add(chapter); db.flush()
 
-    import json
+    import json as _json
     demos = [
         ("میکروب‌ها", "میکروب‌ها موجودات بسیار کوچکی هستند که بیشتر آن‌ها با چشم دیده نمی‌شوند. برخی بیماری‌زا و برخی مفیدند؛ مثل باکتری‌هایی که در ساخت ماست و پنیر استفاده می‌شوند.", [
             ("کدام گزینه درباره میکروب‌ها درست‌تر است؟", ["همه میکروب‌ها مضرند", "برخی میکروب‌ها مفید و برخی مضرند", "میکروب‌ها فقط در بدن انسان‌اند", "میکروب‌ها همیشه با چشم دیده می‌شوند"], "1"),
@@ -282,7 +284,6 @@ def seed_science6_ch10(db: Session = Depends(get_db)) -> dict:
 
 @app.get("/demo/science6/ch10/questions")
 def demo_questions(db: Session = Depends(get_db)) -> list[dict]:
-    import json
     chapter = db.query(Chapter).filter(Chapter.number == 10).first()
     if not chapter:
         return []
@@ -290,6 +291,56 @@ def demo_questions(db: Session = Depends(get_db)) -> list[dict]:
     return [{"id": q.id, "title": q.prompt,
              "options": json.loads(q.choices_json) if q.choices_json else None,
              "difficulty": q.difficulty, "concept_id": q.concept_id} for q in rows]
+
+
+# -------------------------
+# ثبت پاسخ دانش‌آموز و تصحیح تستی
+# -------------------------
+
+class AttemptCreate(BaseModel):
+    user_id: int
+    question_id: int
+    answer: str  # شماره گزینه از صفر: "0" تا "3"
+
+
+@app.post("/attempts")
+def create_attempt(payload: AttemptCreate, db: Session = Depends(get_db)) -> dict:
+    user = db.query(User).filter(User.id == payload.user_id).first()
+    if not user:
+        raise HTTPException(404, "کاربر پیدا نشد")
+    q = db.query(Question).filter(Question.id == payload.question_id).first()
+    if not q:
+        raise HTTPException(404, "سؤال پیدا نشد")
+    is_correct = str(payload.answer) == str(q.answer_key)
+    score = 100 if is_correct else 0
+    feedback = "آفرین، پاسخ درست است." if is_correct else "پاسخ درست نیست. دوباره به متن درس این مبحث نگاه کن."
+    db.add(Attempt(user_id=user.id, question_id=q.id, answer_text=str(payload.answer),
+                   is_correct=is_correct, score=score, feedback=feedback))
+    if q.concept_id:
+        m = db.query(Mastery).filter(Mastery.user_id == user.id, Mastery.concept_id == q.concept_id).first()
+        weight = 10 * (q.difficulty or 1)
+        if not m:
+            m = Mastery(user_id=user.id, concept_id=q.concept_id, score=50)
+            db.add(m); db.flush()
+        m.score = max(0, min(100, m.score + (weight if is_correct else -weight)))
+    db.commit()
+    return {"is_correct": is_correct, "score": score, "feedback": feedback, "question_id": q.id}
+
+
+@app.get("/demo/attempt")
+def demo_attempt(db: Session = Depends(get_db)) -> dict:
+    # فقط برای تست اولیه: کاربر آزمایشی ۱ را می‌سازد و به سؤال ۱ جواب درست می‌دهد
+    user = db.query(User).filter(User.phone == "09000000000").first()
+    if not user:
+        user = User(phone="09000000000", full_name="دانش‌آموز آزمایشی")
+        db.add(user); db.flush()
+    q = db.query(Question).filter(Question.id == 1).first()
+    if not q:
+        raise HTTPException(404, "سؤال ۱ پیدا نشد")
+    result = create_attempt(AttemptCreate(user_id=user.id, question_id=q.id, answer=q.answer_key), db)
+    mastery = db.query(Mastery).filter(Mastery.user_id == user.id, Mastery.concept_id == q.concept_id).first()
+    return {"user_id": user.id, "correct_answer_sent": q.answer_key, **result,
+            "mastery_after": mastery.score if mastery else None}
 
 
 if __name__ == "__main__":
