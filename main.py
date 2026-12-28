@@ -100,7 +100,7 @@ class Subject(Base):
     title = Column(String(150), nullable=False)
 
     grade = relationship("Grade", back_populates="subjects")
-    books = relationship("Book", back_populates="chapters")
+    books = relationship("Book", back_populates="subject")
 
 
 class Book(Base):
@@ -130,7 +130,7 @@ class Chapter(Base):
     number = Column(Integer, nullable=False)
     title = Column(String(200), nullable=False)
 
-    book = relationship("Book", back_populates="subject")
+    book = relationship("Book", back_populates="chapters")
     concepts = relationship("Concept", back_populates="chapter")
 
 
