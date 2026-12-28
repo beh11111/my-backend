@@ -1,5 +1,10 @@
 import os
 import json
+import random
+import secrets
+import hashlib
+import hmac
+from datetime import datetime, timedelta, timezone
 from typing import Generator
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -175,6 +180,16 @@ class AIUsage(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class OtpCode(Base):
+    __tablename__ = "otp_codes"
+    id = Column(Integer, primary_key=True, index=True)
+    phone = Column(String(30), nullable=False, index=True)
+    code = Column(String(10), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
     try:
@@ -291,6 +306,63 @@ def demo_questions(db: Session = Depends(get_db)) -> list[dict]:
     return [{"id": q.id, "title": q.prompt,
              "options": json.loads(q.choices_json) if q.choices_json else None,
              "difficulty": q.difficulty, "concept_id": q.concept_id} for q in rows]
+
+
+# -------------------------
+# ورود با OTP پیامکی
+# -------------------------
+
+class OtpRequest(BaseModel):
+    phone: str
+
+class OtpVerify(BaseModel):
+    phone: str
+    code: str
+
+def make_token(user_id: int) -> str:
+    secret = os.getenv("JWT_SECRET", "dev-secret-change-in-production")
+    payload = str(user_id)
+    sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
+
+def get_user_id_from_token(token: str | None) -> int | None:
+    if not token or "." not in token:
+        return None
+    payload, sig = token.rsplit(".", 1)
+    secret = os.getenv("JWT_SECRET", "dev-secret-change-in-production")
+    expected = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    if hmac.compare_digest(sig, expected):
+        return int(payload)
+    return None
+
+@app.post("/auth/request-otp")
+def request_otp(payload: OtpRequest, db: Session = Depends(get_db)) -> dict:
+    phone = payload.phone.strip()
+    if len(phone) < 10:
+        raise HTTPException(400, "شماره موبایل معتبر نیست")
+    code = f"{random.randint(10000, 99999)}"
+    expires = datetime.now(timezone.utc) + timedelta(minutes=5)
+    db.add(OtpCode(phone=phone, code=code, expires_at=expires))
+    db.commit()
+    # TODO: وقتی SMS.ir وصل شد، کد را با پیامک بفرست و این فیلد را از پاسخ حذف کن
+    return {"ok": True, "expires_in_sec": 300, "test_code": code}
+
+@app.post("/auth/verify-otp")
+def verify_otp(payload: OtpVerify, db: Session = Depends(get_db)) -> dict:
+    phone = payload.phone.strip()
+    row = (db.query(OtpCode).filter(OtpCode.phone == phone, OtpCode.code == payload.code.strip(), OtpCode.used == False)
+           .order_by(OtpCode.id.desc()).first())
+    if not row:
+        raise HTTPException(400, "کد اشتباه است")
+    if row.expires_at < datetime.now(timezone.utc):
+        raise HTTPException(400, "کد منقضی شده است")
+    row.used = True
+    user = db.query(User).filter(User.phone == phone).first()
+    if not user:
+        user = User(phone=phone, full_name=None)
+        db.add(user); db.flush()
+    db.commit()
+    return {"ok": True, "user_id": user.id, "token": make_token(user.id), "phone": phone}
 
 
 # -------------------------
