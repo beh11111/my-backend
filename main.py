@@ -1,5 +1,6 @@
 import os
-from typing import Generator
+from contextlib import asynccontextmanager
+from typing import AsyncIterator, Generator
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException
@@ -282,9 +283,14 @@ def initialize_database() -> None:
         db.commit()
 
 
-@app.on_event("startup")
-def on_startup() -> None:
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # initialize_database در پایین فایل تعریف شده و هنگام اجرا در دسترس است.
     initialize_database()
+    yield
+
+
+app.router.lifespan_context = lifespan
 
 
 # -------------------------
