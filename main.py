@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Generator
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy import (
     Boolean,
@@ -413,6 +414,11 @@ def demo_attempt(db: Session = Depends(get_db)) -> dict:
     mastery = db.query(Mastery).filter(Mastery.user_id == user.id, Mastery.concept_id == q.concept_id).first()
     return {"user_id": user.id, "correct_answer_sent": q.answer_key, **result,
             "mastery_after": mastery.score if mastery else None}
+
+
+@app.get("/app", response_class=HTMLResponse)
+def frontend():
+    return """<!doctype html><html lang='fa' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>معلم هوشمند</title><style>body{font-family:Tahoma,sans-serif;max-width:640px;margin:16px auto;padding:0 14px}input,button{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#157347;color:#fff;border:0;border-radius:8px}.q{border:1px solid #ddd;border-radius:10px;padding:14px;margin:12px 0}.opt{display:block;margin:7px 0}small{color:#666}</style></head><body><h2>ورود دانش‌آموز</h2><input id='phone' placeholder='شماره موبایل، مثال 09123456789'><button onclick='req()'>دریافت کد</button><input id='code' placeholder='کد تایید'><button onclick='verify()'>ورود</button><p id='msg'></p><div id='qs'></div><script>let userId=0;const m=t=>document.getElementById('msg').textContent=t;async function req(){let p=document.getElementById('phone').value;let r=await fetch('/auth/request-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:p})});let d=await r.json();if(d.test_code){document.getElementById('code').value=d.test_code;m('در حالت تست، کد خودکار وارد شد: '+d.test_code)}else m(JSON.stringify(d))}async function verify(){let p=document.getElementById('phone').value,c=document.getElementById('code').value;let r=await fetch('/auth/verify-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:p,code:c})});let d=await r.json();if(!d.user_id){m(JSON.stringify(d));return}userId=d.user_id;localStorage.token=d.token;m('وارد شدی؛ کاربر '+userId);load()}async function load(){let qs=await(await fetch('/demo/science6/ch10/questions')).json();document.getElementById('qs').innerHTML=qs.map(q=>`<div class=q><b>${q.title}</b>`+q.options.map((o,i)=>`<label class=opt><input type=radio name=q${q.id} value=${i}> ${o}</label>`).join('')+`<button onclick='ans(${q.id})'>ثبت پاسخ</button><p id=r${q.id}></p></div>`).join('')}async function ans(id){let a=document.querySelector(`input[name=q${id}]:checked`);if(!a)return alert('یک گزینه انتخاب کن');let r=await fetch('/attempts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:userId,question_id:id,answer:a.value})});let d=await r.json();document.getElementById('r'+id).textContent=d.feedback||JSON.stringify(d)}</script></body></html>"""
 
 
 if __name__ == "__main__":
