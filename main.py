@@ -572,6 +572,60 @@ def grade_descriptive(payload: DescriptiveAttempt, db: Session = Depends(get_db)
     return {"status": "graded", "score": score, "is_correct": is_correct, "feedback": feedback, "model": model}
 
 
+# -------------------------
+# ورود سؤال از اکسل (فعلاً بدون رمز — بعداً قفل می‌شود)
+# ستون‌های اکسل: grade_number,subject_title,book_title,chapter_number,chapter_title,concept_title,concept_description,type,prompt,option1,option2,option3,option4,correct_answer,explanation,difficulty
+# -------------------------
+from fastapi import File, UploadFile
+import io as _io
+
+def _find_or_create_chapter(db, row):
+    gn=int(row.get("grade_number") or 6); chn=int(row.get("chapter_number") or 1)
+    grade=db.query(Grade).filter(Grade.number==gn).first()
+    subject=db.query(Subject).filter(Subject.grade_id==grade.id,Subject.title==(row.get("subject_title") or "علوم تجربی")).first()
+    if not subject: subject=Subject(grade_id=grade.id,title=row.get("subject_title") or "علوم تجربی"); db.add(subject); db.flush()
+    book=db.query(Book).filter(Book.subject_id==subject.id,Book.title==(row.get("book_title") or "علوم تجربی ششم")).first()
+    if not book: book=Book(subject_id=subject.id,title=row.get("book_title") or "علوم تجربی ششم"); db.add(book); db.flush()
+    chapter=db.query(Chapter).filter(Chapter.book_id==book.id,Chapter.number==chn).first()
+    if not chapter: chapter=Chapter(book_id=book.id,number=chn,title=(row.get("chapter_title") or f"فصل {chn}")); db.add(chapter); db.flush()
+    return chapter
+
+@app.get("/import", response_class=HTMLResponse)
+def import_page():
+    return """<!doctype html><html lang='fa' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>ورود اکسل سؤال‌ها</title><style>body{font-family:Tahoma,sans-serif;max-width:640px;margin:20px auto;padding:0 14px}input,button{width:100%;padding:12px;margin:8px 0;font-size:16px}button{background:#157347;color:#fff;border:0;border-radius:8px}code{background:#eee;padding:2px 5px}</style></head><body><h2>افزودن سؤال از فایل اکسل (بدون رمز — موقت)</h2><p>ستون‌ها: <code>grade_number, subject_title, book_title, chapter_number, chapter_title, concept_title, concept_description, type, prompt, option1..option4, correct_answer, explanation, difficulty</code></p><p>نوع: <code>choice</code> یعنی تستی، <code>descriptive</code> یعنی تشریحی. در تستی، پاسخ صحیح می‌تواند متن گزینه درست باشد یا شماره 0 تا 3.</p><input type='file' id='f' accept='.xlsx,.xls'><button onclick='go()'>آپلود و ثبت در بانک سؤال</button><pre id='m'></pre><script>async function go(){let f=document.getElementById('f').files[0];if(!f)return alert('فایل انتخاب کن');let fd=new FormData();fd.append('file',f);let r=await fetch('/import-excel',{method:'POST',body:fd});document.getElementById('m').textContent=await r.text()}</script></body></html>"""
+
+@app.post("/import-excel")
+async def import_excel(file: UploadFile = File(...), db: Session = Depends(get_db)) -> dict:
+    import openpyxl
+    data=await file.read()
+    wb=openpyxl.load_workbook(_io.BytesIO(data), data_only=True)
+    ws=wb.active
+    headers=[str(c.value).strip() if c.value is not None else "" for c in ws[1]]
+    created=0; skipped=[]
+    for idx,row_cells in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        row={headers[i]: (str(v).strip() if v is not None else "") for i,v in enumerate(row_cells) if i < len(headers)}
+        if not row.get("prompt"): continue
+        try:
+            chapter=_find_or_create_chapter(db,row)
+            ct=row.get("concept_title") or "بدون مبحث"
+            concept=db.query(Concept).filter(Concept.chapter_id==chapter.id,Concept.title==ct).first()
+            if not concept: concept=Concept(chapter_id=chapter.id,title=ct,description=row.get("concept_description") or ""); db.add(concept); db.flush()
+            # گزینه‌ها: option1..4 یا ستون options با جداکننده |
+            opts=[row.get(f"option{i}","") for i in range(1,5)]
+            if row.get("options"): opts=[x.strip() for x in row["options"].split("|")]
+            opts=[o for o in opts if o]
+            typ=(row.get("type") or ("choice" if opts else "descriptive")).strip()
+            ans=row.get("correct_answer") or ""
+            if typ=="choice" and ans in opts: ans=str(opts.index(ans))
+            q=Question(concept_id=concept.id,question_type=typ,prompt=row["prompt"],choices_json=json.dumps(opts,ensure_ascii=False) if opts else None,answer_key=ans,explanation=row.get("explanation") or None,difficulty=int(row.get("difficulty") or 2),is_active=True)
+            db.add(q); db.flush(); created+=1
+        except Exception as e:
+            skipped.append({"row":idx,"error":str(e)})
+            db.rollback()
+    db.commit()
+    return {"ok":True,"created":created,"skipped":skipped}
+
+
 if __name__ == "__main__":
     import uvicorn
     port = int(os.environ.get("PORT", "8000"))
