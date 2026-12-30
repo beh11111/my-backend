@@ -7,7 +7,7 @@ import hmac
 from datetime import datetime, timedelta, timezone
 from typing import Generator
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy import (
@@ -383,7 +383,7 @@ def list_chapters(db: Session = Depends(get_db)) -> list[dict]:
 
 @app.get("/view", response_class=HTMLResponse)
 def view_page():
-    return """<!doctype html><html lang='fa' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>مشاهده سؤال‌ها</title><style>body{font-family:Tahoma,sans-serif;max-width:760px;margin:16px auto;padding:0 14px}select,button{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#157347;color:#fff;border:0;border-radius:8px}.q{border:1px solid #ddd;border-radius:10px;padding:14px;margin:12px 0;background:#fafafa}.opt{margin:4px 0}small{color:#666}</style></head><body><h2>مشاهده سؤال‌های بانک</h2><p>فصل را انتخاب کن:</p><select id='ch' onchange='load()'><option value=''>در حال بارگذاری فصل‌ها...</option></select><p id='msg'></p><div id='qs'></div><script>const esc=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]));(async()=>{let chs=await(await fetch('/chapters')).json();let sel=document.getElementById('ch');sel.innerHTML=chs.map(c=>`<option value='${c.id}'>فصل ${c.number}: ${esc(c.title)} (شناسه ${c.id})</option>`).join('');if(chs.length)load();else document.getElementById('msg').textContent='هنوز فصلی ثبت نشده؛ اول اکسل را از /import وارد کن.'})();async function load(){let id=document.getElementById('ch').value;if(!id)return;let qs=await(await fetch('/chapters/'+id+'/questions')).json();document.getElementById('qs').innerHTML=qs.length?qs.map(q=>`<div class=q><small>سؤال ${q.id} | ${q.type==='descriptive'?'تشریحی':'تستی'} | سختی ${q.difficulty}</small><p><b>${esc(q.prompt||q.title)}</b></p>`+(q.options?(q.options||[]).map(o=>`<div class=opt>• ${esc(o)}</div>`).join(''):'<div>پاسخ تشریحی دانش‌آموز از همین‌جا گرفته می‌شود.</div>')+(q.explanation?`<p><small>توضیح: ${esc(q.explanation)}</small></p>`:'')+`</div>`).join(''):'<p>در این فصل سؤالی نیست.</p>'}</script></body></html>"""
+    return """<!doctype html><html lang='fa' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>مشاهده سؤال‌ها</title><style>body{font-family:Tahoma,sans-serif;max-width:760px;margin:16px auto;padding:0 14px}select,button{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#157347;color:#fff;border:0;border-radius:8px}.q{border:1px solid #ddd;border-radius:10px;padding:14px;margin:12px 0;background:#fafafa}.opt{margin:4px 0}small{color:#666}</style></head><body><h2>مشاهده سؤال‌های بانک</h2><p>فصل را انتخاب کن:</p><select id='ch' onchange='load()'><option value=''>در حال بارگذاری فصل‌ها...</option></select><p id='msg'></p><button onclick='nextQ()'>🎯 سؤال بعدی بر اساس نقطه ضعفم</button><div id='nq'></div><div id='qs'></div><script>const esc=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]));(async()=>{let chs=await(await fetch('/chapters')).json();let sel=document.getElementById('ch');sel.innerHTML=chs.map(c=>`<option value='${c.id}'>فصل ${c.number}: ${esc(c.title)} (شناسه ${c.id})</option>`).join('');if(chs.length)load();else document.getElementById('msg').textContent='هنوز فصلی ثبت نشده؛ اول اکسل را از /import وارد کن.'})();async function load(){let id=document.getElementById('ch').value;if(!id)return;let qs=await(await fetch('/chapters/'+id+'/questions')).json();document.getElementById('qs').innerHTML=qs.length?qs.map(q=>`<div class=q><small>سؤال ${q.id} | ${q.type==='descriptive'?'تشریحی':'تستی'} | سختی ${q.difficulty}</small><p><b>${esc(q.prompt||q.title)}</b></p>`+(q.options?(q.options||[]).map(o=>`<div class=opt>• ${esc(o)}</div>`).join(''):'<div>پاسخ تشریحی دانش‌آموز از همین‌جا گرفته می‌شود.</div>')+(q.explanation?`<p><small>توضیح: ${esc(q.explanation)}</small></p>`:'')+`</div>`).join(''):'<p>در این فصل سؤالی نیست.</p>'}</script></body></html>"""
 
 
 @app.get("/me/mastery")
@@ -448,10 +448,13 @@ def demo_attempt(db: Session = Depends(get_db)) -> dict:
 
 @app.get("/app", response_class=HTMLResponse)
 def frontend():
-    return """<!doctype html><html lang='fa' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{font-family:Tahoma;max-width:640px;margin:16px auto;padding:0 14px}input,textarea,button{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#157347;color:#fff;border:0;border-radius:8px}.q{border:1px solid #ddd;border-radius:10px;padding:14px;margin:12px 0}.opt{display:block;margin:7px 0}</style></head><body><h2>ورود دانش‌آموز — علوم ششم فصل ۱</h2><input id='phone' placeholder='شماره موبایل'><button onclick='req()'>دریافت کد</button><input id='code' placeholder='کد تایید'><button onclick='verify()'>ورود و دیدن سؤال‌ها</button><p id='msg'></p><div id='qs'></div><script>let userId=0;const m=t=>document.getElementById('msg').textContent=t;async function req(){let r=await fetch('/auth/request-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:document.getElementById('phone').value})});let d=await r.json();if(d.test_code){document.getElementById('code').value=d.test_code;m('کد تست خودکار وارد شد: '+d.test_code)}else m(JSON.stringify(d))}async function verify(){let r=await fetch('/auth/verify-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:document.getElementById('phone').value,code:document.getElementById('code').value})});let d=await r.json();if(!d.user_id)return m(JSON.stringify(d));userId=d.user_id;m('وارد شدی');load()}async function load(){let qs=await(await fetch('/chapters/2/questions')).json();document.getElementById('qs').innerHTML=qs.map(q=>{let body=q.type==='descriptive'?`<textarea id='a${q.id}' rows='3' placeholder='پاسخت را بنویس...'></textarea>`:(q.options||[]).map((o,i)=>`<label class=opt><input type=radio name=q${q.id} value=${i}> ${o}</label>`).join('');return `<div class=q><b>${q.prompt||q.title}</b><br><small>${q.type==='descriptive'?'تشریحی':'تستی'}</small>${body}<button onclick="ans(${q.id},'${q.type}')">ثبت پاسخ</button><p id='r${q.id}'></p></div>`}).join('')}async function ans(id,type){let url,ansText;if(type==='descriptive'){ansText=document.getElementById('a'+id).value;url='/ai/grade-descriptive'}else{let a=document.querySelector(`input[name=q${id}]:checked`);if(!a)return alert('گزینه انتخاب کن');ansText=a.value;url='/attempts'}let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:userId,question_id:id,answer:ansText})});let d=await r.json();document.getElementById('r'+id).innerText=(d.feedback?('نتیجه: '+d.feedback+(d.score!==null&&d.score!==undefined?' | نمره: '+d.score:'')):'')+(d.correct_answer?('\\n\\n✅ پاسخ صحیح (بانک سؤال): '+d.correct_answer):'')+(d.explanation?('\\n\\nتوضیح: '+d.explanation):'')||JSON.stringify(d)}</script></body></html>"""
+    return """<!doctype html><html lang='fa' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{font-family:Tahoma;max-width:640px;margin:16px auto;padding:0 14px}input,textarea,button{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#157347;color:#fff;border:0;border-radius:8px}.q{border:1px solid #ddd;border-radius:10px;padding:14px;margin:12px 0}.opt{display:block;margin:7px 0}</style></head><body><h2>ورود دانش‌آموز — علوم ششم فصل ۱</h2><input id='phone' placeholder='شماره موبایل'><button onclick='req()'>دریافت کد</button><input id='code' placeholder='کد تایید'><button onclick='verify()'>ورود و دیدن سؤال‌ها</button><p id='msg'></p><div id='qs'></div><script>let userId=0;const m=t=>document.getElementById('msg').textContent=t;async function req(){let r=await fetch('/auth/request-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:document.getElementById('phone').value})});let d=await r.json();if(d.test_code){document.getElementById('code').value=d.test_code;m('کد تست خودکار وارد شد: '+d.test_code)}else m(JSON.stringify(d))}async function verify(){let r=await fetch('/auth/verify-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:document.getElementById('phone').value,code:document.getElementById('code').value})});let d=await r.json();if(!d.user_id)return m(JSON.stringify(d));userId=d.user_id;m('وارد شدی');load()}async function load(){let qs=await(await fetch('/chapters/2/questions')).json();document.getElementById('qs').innerHTML=qs.map(q=>{let body=q.type==='descriptive'?`<textarea id='a${q.id}' rows='3' placeholder='پاسخت را بنویس...'></textarea>`:(q.options||[]).map((o,i)=>`<label class=opt><input type=radio name=q${q.id} value=${i}> ${o}</label>`).join('');return `<div class=q><b>${q.prompt||q.title}</b><br><small>${q.type==='descriptive'?'تشریحی':'تستی'}</small>${body}<button onclick="ans(${q.id},'${q.type}')">ثبت پاسخ</button><p id='r${q.id}'></p></div>`}).join('')}async function nextQ(){let d=await(await fetch('/next-question?user_id='+userId+'&chapter_id=2')).json();if(!d.question)return alert(JSON.stringify(d));let q=d.question;let body=q.type==='descriptive'?`<textarea id='a${q.id}' rows='3' placeholder='پاسخت را بنویس...'></textarea>`:(q.options||[]).map((o,i)=>`<label class=opt><input type=radio name=q${q.id} value=${i}> ${o}</label>`).join('');document.getElementById('nq').innerHTML=`<div class=q><b>مبحث ضعیف: ${d.concept} (تسلط ${d.mastery_score})</b><br>${q.prompt}<br><small>${q.type==='descriptive'?'تشریحی':'تستی'}</small>${body}<button onclick="ans(${q.id},'${q.type}');setTimeout(nextQ,600)">ثبت و سؤال بعدی</button><p id='r${q.id}'></p></div>`}async function ans(id,type){let url,ansText;if(type==='descriptive'){ansText=document.getElementById('a'+id).value;url='/ai/grade-descriptive'}else{let a=document.querySelector(`input[name=q${id}]:checked`);if(!a)return alert('گزینه انتخاب کن');ansText=a.value;url='/attempts'}let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:userId,question_id:id,answer:ansText})});let d=await r.json();document.getElementById('r'+id).innerText=(d.feedback?('نتیجه: '+d.feedback+(d.score!==null&&d.score!==undefined?' | نمره: '+d.score:'')):'')+(d.correct_answer?('\\n\\n✅ پاسخ صحیح (بانک سؤال): '+d.correct_answer):'')+(d.explanation?('\\n\\nتوضیح: '+d.explanation):'')||JSON.stringify(d)}</script></body></html>"""
 
 @app.post("/import-excel")
-async def import_excel(file: UploadFile = File(...), db: Session = Depends(get_db)) -> dict:
+async def import_excel(file: UploadFile = File(...), db: Session = Depends(get_db), x_admin_key: str | None = Header(default=None)) -> dict:
+    expected_admin = os.getenv("ADMIN_KEY", "")
+    if not expected_admin or not x_admin_key or not hmac.compare_digest(x_admin_key, expected_admin):
+        raise HTTPException(403, "رمز ادمین اشتباه است یا ADMIN_KEY در لیارا ست نشده")
     import openpyxl
     data=await file.read()
     wb=openpyxl.load_workbook(_io.BytesIO(data), data_only=True)
@@ -629,7 +632,69 @@ def _find_or_create_chapter(db, row):
 
 @app.get("/import", response_class=HTMLResponse)
 def import_page():
-    return """<!doctype html><html lang='fa' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>ورود اکسل سؤال‌ها</title><style>body{font-family:Tahoma,sans-serif;max-width:640px;margin:20px auto;padding:0 14px}input,button{width:100%;padding:12px;margin:8px 0;font-size:16px}button{background:#157347;color:#fff;border:0;border-radius:8px}code{background:#eee;padding:2px 5px}</style></head><body><h2>افزودن سؤال از فایل اکسل (بدون رمز — موقت)</h2><p>ستون‌ها: <code>grade_number, subject_title, book_title, chapter_number, chapter_title, concept_title, concept_description, type, prompt, option1..option4, correct_answer, explanation, difficulty</code></p><p>نوع: <code>choice</code> تستی، <code>descriptive</code> تشریحی.</p><input type='file' id='f' accept='.xlsx,.xls'><button onclick='go()'>آپلود و ثبت در بانک سؤال</button><pre id='m'></pre><script>async function go(){let f=document.getElementById('f').files[0];if(!f)return alert('فایل انتخاب کن');let fd=new FormData();fd.append('file',f);let r=await fetch('/import-excel',{method:'POST',body:fd});document.getElementById('m').textContent=await r.text()}</script></body></html>"""
+    return """<!doctype html><html lang='fa' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>ورود اکسل سؤال‌ها</title><style>body{font-family:Tahoma,sans-serif;max-width:640px;margin:20px auto;padding:0 14px}input,button{width:100%;padding:12px;margin:8px 0;font-size:16px}button{background:#157347;color:#fff;border:0;border-radius:8px}code{background:#eee;padding:2px 5px}</style></head><body><h2>افزودن سؤال از فایل اکسل (با رمز ادمین)</h2><p>ستون‌ها: <code>grade_number, subject_title, book_title, chapter_number, chapter_title, concept_title, concept_description, type, prompt, option1..option4, correct_answer, explanation, difficulty</code></p><p>نوع: <code>choice</code> تستی، <code>descriptive</code> تشریحی.</p><input type='password' id='k' placeholder='رمز ادمین (ADMIN_KEY)'><input type='file' id='f' accept='.xlsx,.xls'><button onclick='go()'>آپلود و ثبت در بانک سؤال</button><pre id='m'></pre><script>async function go(){let f=document.getElementById('f').files[0];if(!f)return alert('فایل انتخاب کن');let fd=new FormData();fd.append('file',f);let r=await fetch('/import-excel',{method:'POST',headers:{'X-Admin-Key':document.getElementById('k').value},body:fd});document.getElementById('m').textContent=await r.text()}</script></body></html>"""
+
+
+
+# -------------------------
+# حلقه یادگیری: سؤال بعدی بر اساس ضعیف‌ترین مفهوم
+# -------------------------
+
+def _mastery_map(db, user_id):
+    return {m.concept_id: m.score for m in db.query(Mastery).filter(Mastery.user_id == user_id).all()}
+
+def _attempt_counts(db, user_id):
+    counts = {}
+    for qid, n in db.query(Attempt.question_id, func.count(Attempt.id)).filter(Attempt.user_id == user_id).group_by(Attempt.question_id).all():
+        counts[qid] = n
+    return counts
+
+@app.get("/next-question")
+def next_question(user_id: int, chapter_id: int, db: Session = Depends(get_db)) -> dict:
+    chapter = db.query(Chapter).filter(Chapter.id == chapter_id).first()
+    if not chapter:
+        raise HTTPException(404, "فصل پیدا نشد")
+    concepts = db.query(Concept).filter(Concept.chapter_id == chapter_id).all()
+    if not concepts:
+        raise HTTPException(404, "در این فصل مبحثی ثبت نشده است")
+    mastery = _mastery_map(db, user_id)
+    counts = _attempt_counts(db, user_id)
+    # ضعیف‌ترین مفهوم اول: ندیده‌ها 50 حساب می‌شوند؛ کمترین نمره برنده است
+    concepts_sorted = sorted(concepts, key=lambda c: mastery.get(c.id, 50))
+    for concept in concepts_sorted:
+        qs = (db.query(Question).filter(Question.concept_id == concept.id, Question.is_active == True)
+              .order_by(Question.difficulty.asc(), Question.id.asc()).all())
+        if not qs:
+            continue
+        # سؤالی که کمتر از همه جواب داده شده اول می‌آید؛ سؤال تکراری پشت سر می‌ماند
+        qs.sort(key=lambda q: counts.get(q.id, 0))
+        q = qs[0]
+        return {"concept_id": concept.id, "concept": concept.title,
+                "mastery_score": mastery.get(concept.id, 50),
+                "seen_before": counts.get(q.id, 0) > 0,
+                "question": {"id": q.id, "type": q.question_type, "prompt": q.prompt,
+                             "options": json.loads(q.choices_json) if q.choices_json else None,
+                             "difficulty": q.difficulty}}
+    raise HTTPException(404, "در این فصل سؤال فعالی نیست")
+
+@app.get("/me/progress")
+def my_progress(user_id: int, chapter_id: int, db: Session = Depends(get_db)) -> dict:
+    concepts = db.query(Concept).filter(Concept.chapter_id == chapter_id).all()
+    mastery = _mastery_map(db, user_id)
+    counts = _attempt_counts(db, user_id)
+    out = []
+    for c in concepts:
+        qs = db.query(Question).filter(Question.concept_id == c.id, Question.is_active == True).all()
+        attempted = sum(1 for q in qs if counts.get(q.id, 0) > 0)
+        out.append({"concept_id": c.id, "concept": c.title,
+                    "mastery_score": mastery.get(c.id, 50), "seen": c.id in mastery,
+                    "questions": len(qs), "attempted_questions": attempted})
+    total_q = sum(x["questions"] for x in out)
+    done_q = sum(x["attempted_questions"] for x in out)
+    pct = round(100 * done_q / total_q) if total_q else 0
+    weak = min(out, key=lambda x: x["mastery_score"]) if out else None
+    return {"chapter_id": chapter_id, "progress_pct": pct, "attempted": done_q, "total_questions": total_q,
+            "weakest_concept": weak, "concepts": out}
 
 
 if __name__ == "__main__":
