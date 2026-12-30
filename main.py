@@ -7,7 +7,7 @@ import hmac
 from datetime import datetime, timedelta, timezone
 from typing import Generator
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy import (
@@ -601,7 +601,6 @@ def grade_descriptive(payload: DescriptiveAttempt, db: Session = Depends(get_db)
 # -------------------------
 # ورود سؤال از اکسل (فعلاً بدون رمز)
 # -------------------------
-from fastapi import File, UploadFile
 import io as _io
 
 def _find_or_create_chapter(db, row):
