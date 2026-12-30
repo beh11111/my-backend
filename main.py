@@ -448,7 +448,7 @@ def demo_attempt(db: Session = Depends(get_db)) -> dict:
 
 @app.get("/app", response_class=HTMLResponse)
 def frontend():
-    return """<!doctype html><html lang='fa' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{font-family:Tahoma;max-width:640px;margin:16px auto;padding:0 14px}input,textarea,button{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#157347;color:#fff;border:0;border-radius:8px}.q{border:1px solid #ddd;border-radius:10px;padding:14px;margin:12px 0}.opt{display:block;margin:7px 0}</style></head><body><h2>ورود دانش‌آموز — علوم ششم فصل ۱</h2><input id='phone' placeholder='شماره موبایل'><button onclick='req()'>دریافت کد</button><input id='code' placeholder='کد تایید'><button onclick='verify()'>ورود و دیدن سؤال‌ها</button><p id='msg'></p><div id='qs'></div><script>let userId=0;const m=t=>document.getElementById('msg').textContent=t;async function req(){let r=await fetch('/auth/request-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:document.getElementById('phone').value})});let d=await r.json();if(d.test_code){document.getElementById('code').value=d.test_code;m('کد تست خودکار وارد شد: '+d.test_code)}else m(JSON.stringify(d))}async function verify(){let r=await fetch('/auth/verify-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:document.getElementById('phone').value,code:document.getElementById('code').value})});let d=await r.json();if(!d.user_id)return m(JSON.stringify(d));userId=d.user_id;m('وارد شدی');load()}async function load(){let qs=await(await fetch('/chapters/2/questions')).json();document.getElementById('qs').innerHTML=qs.map(q=>{let body=q.type==='descriptive'?`<textarea id='a${q.id}' rows='3' placeholder='پاسخت را بنویس...'></textarea>`:(q.options||[]).map((o,i)=>`<label class=opt><input type=radio name=q${q.id} value=${i}> ${o}</label>`).join('');return `<div class=q><b>${q.prompt||q.title}</b><br><small>${q.type==='descriptive'?'تشریحی':'تستی'}</small>${body}<button onclick="ans(${q.id},'${q.type}')">ثبت پاسخ</button><p id='r${q.id}'></p></div>`}).join('')}async function ans(id,type){let url,ansText;if(type==='descriptive'){ansText=document.getElementById('a'+id).value;url='/ai/grade-descriptive'}else{let a=document.querySelector(`input[name=q${id}]:checked`);if(!a)return alert('گزینه انتخاب کن');ansText=a.value;url='/attempts'}let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:userId,question_id:id,answer:ansText})});let d=await r.json();document.getElementById('r'+id).textContent=d.feedback?('نتیجه: '+d.feedback+(d.score!==null&&d.score!==undefined?' | نمره: '+d.score:'')):JSON.stringify(d)}</script></body></html>"""
+    return """<!doctype html><html lang='fa' dir='rtl'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{font-family:Tahoma;max-width:640px;margin:16px auto;padding:0 14px}input,textarea,button{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#157347;color:#fff;border:0;border-radius:8px}.q{border:1px solid #ddd;border-radius:10px;padding:14px;margin:12px 0}.opt{display:block;margin:7px 0}</style></head><body><h2>ورود دانش‌آموز — علوم ششم فصل ۱</h2><input id='phone' placeholder='شماره موبایل'><button onclick='req()'>دریافت کد</button><input id='code' placeholder='کد تایید'><button onclick='verify()'>ورود و دیدن سؤال‌ها</button><p id='msg'></p><div id='qs'></div><script>let userId=0;const m=t=>document.getElementById('msg').textContent=t;async function req(){let r=await fetch('/auth/request-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:document.getElementById('phone').value})});let d=await r.json();if(d.test_code){document.getElementById('code').value=d.test_code;m('کد تست خودکار وارد شد: '+d.test_code)}else m(JSON.stringify(d))}async function verify(){let r=await fetch('/auth/verify-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:document.getElementById('phone').value,code:document.getElementById('code').value})});let d=await r.json();if(!d.user_id)return m(JSON.stringify(d));userId=d.user_id;m('وارد شدی');load()}async function load(){let qs=await(await fetch('/chapters/2/questions')).json();document.getElementById('qs').innerHTML=qs.map(q=>{let body=q.type==='descriptive'?`<textarea id='a${q.id}' rows='3' placeholder='پاسخت را بنویس...'></textarea>`:(q.options||[]).map((o,i)=>`<label class=opt><input type=radio name=q${q.id} value=${i}> ${o}</label>`).join('');return `<div class=q><b>${q.prompt||q.title}</b><br><small>${q.type==='descriptive'?'تشریحی':'تستی'}</small>${body}<button onclick="ans(${q.id},'${q.type}')">ثبت پاسخ</button><p id='r${q.id}'></p></div>`}).join('')}async function ans(id,type){let url,ansText;if(type==='descriptive'){ansText=document.getElementById('a'+id).value;url='/ai/grade-descriptive'}else{let a=document.querySelector(`input[name=q${id}]:checked`);if(!a)return alert('گزینه انتخاب کن');ansText=a.value;url='/attempts'}let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:userId,question_id:id,answer:ansText})});let d=await r.json();document.getElementById('r'+id).innerText=(d.feedback?('نتیجه: '+d.feedback+(d.score!==null&&d.score!==undefined?' | نمره: '+d.score:'')):'')+(d.correct_answer?('\\n\\n✅ پاسخ صحیح (بانک سؤال): '+d.correct_answer):'')+(d.explanation?('\\n\\nتوضیح: '+d.explanation):'')||JSON.stringify(d)}</script></body></html>"""
 
 @app.post("/import-excel")
 async def import_excel(file: UploadFile = File(...), db: Session = Depends(get_db)) -> dict:
@@ -558,12 +558,12 @@ def grade_descriptive(payload: DescriptiveAttempt, db: Session = Depends(get_db)
         db.add(Attempt(user_id=payload.user_id, question_id=q.id, answer_text=payload.answer,
                        is_correct=None, score=None, feedback="در انتظار بررسی معلم"))
         db.commit()
-        return {"status": "pending_review", "feedback": "در انتظار بررسی معلم", "score": None}
+        return {"status": "pending_review", "feedback": "در انتظار بررسی معلم", "score": None, "correct_answer": q.answer_key, "explanation": q.explanation}
     import urllib.request
     prompt_text = (
-        "تو معلم ایرانی هستی. فقط بر اساس «متن درس» و «پاسخ مرجع» زیر پاسخ دانش‌آموز را تصحیح کن. "
+        "تو معلم ایرانی هستی. فقط بر اساس «متن درس» و «پاسخ مرجع» زیر پاسخ دانش‌آموز را تصحیح کن و ایرادهای مشخص پاسخ او را بگو (کدام بخش اشتباه/ناقص/اضافی است و چرا). "
         "اگر پاسخ در متن درس و پاسخ مرجع نیست، بگو در درس نیست؛ از دانش عمومی خودت استفاده نکن. "
-        "فقط JSON برگردان: {\"score\": عدد 0 تا 100, \"feedback\": \"توضیح کوتاه فارسی\"}。\n\n"
+        'فقط و فقط یک JSON معتبر برگردان، بدون هیچ متن یا علامت دیگری قبل یا بعدش، دقیقاً با این شکل: {"score": عدد 0 تا 100, "feedback": "در دو تا چهار جمله فارسی: چه بخشی درست است، ایرادهای مشخص پاسخ دانش‌آموز چیست و چه چیزی را باید اصلاح کند"}\n\n'
         f"متن درس:\n{passage}\n\nپاسخ مرجع:\n{q.answer_key}\n\nسؤال:\n{q.prompt}\n\nپاسخ دانش‌آموز:\n{payload.answer}"
     )
     body = json.dumps({"model": model, "temperature": 0,
@@ -575,13 +575,26 @@ def grade_descriptive(payload: DescriptiveAttempt, db: Session = Depends(get_db)
             data = json.loads(resp.read().decode())
     except Exception as e:
         raise HTTPException(502, f"خطا در تماس با AI: {e}")
-    content = data["choices"][0]["message"]["content"]
+    content = data["choices"][0]["message"]["content"] or ""
+    parsed = None
     try:
         parsed = json.loads(content)
-        score = int(max(0, min(100, parsed.get("score", 0))))
-        feedback = str(parsed.get("feedback", ""))[:1000]
     except Exception:
-        score = 50; feedback = "پاسخ شما بررسی شد."
+        import re as _re
+        m2 = _re.search(r"\{.*\}", content, flags=_re.S)
+        if m2:
+            try: parsed = json.loads(m2.group(0))
+            except Exception: parsed = None
+    if isinstance(parsed, dict) and "score" in parsed:
+        score = int(max(0, min(100, parsed.get("score", 0))))
+        feedback = str(parsed.get("feedback", "")).strip()[:2000] or content.strip()[:2000]
+    else:
+        # مدل JSON نداد: متن خامش را همان بازخورد دانش‌آموز نشان بده، و نمره را از متن دربیاور
+        import re as _re
+        m3 = _re.search(r"(\d{1,3})\s*(?:/ ?100|از\s*100|امتیاز|نمره)", content)
+        score = int(m3.group(1)) if m3 else 50
+        score = max(0, min(100, score))
+        feedback = content.strip()[:2000] or "پاسخ شما بررسی شد."
     is_correct = score >= 60
     db.add(Attempt(user_id=payload.user_id, question_id=q.id, answer_text=payload.answer,
                    is_correct=is_correct, score=score, feedback=feedback))
@@ -595,7 +608,7 @@ def grade_descriptive(payload: DescriptiveAttempt, db: Session = Depends(get_db)
         delta = int((score - 50) / 5)
         m.score = max(0, min(100, m.score + delta))
     db.commit()
-    return {"status": "graded", "score": score, "is_correct": is_correct, "feedback": feedback, "model": model}
+    return {"status": "graded", "score": score, "is_correct": is_correct, "feedback": feedback, "model": model, "correct_answer": q.answer_key, "explanation": q.explanation}
 
 
 # -------------------------
